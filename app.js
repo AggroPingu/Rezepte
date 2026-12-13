@@ -8,11 +8,15 @@ const state = {
   warnings: [],
   lastImport: null,
   tagGroups: {},      // tag (klein) → Gruppen-Nr. 1..n
+  tagIcons: {},       // tag (klein) → Icon (Emoji) aus dem Blatt «Tags»
   groupNames: [],     // Namen der Gruppen in Reihenfolge
   photos: new Map(),  // Rezept-ID → [1, 2, 3 …]
   search: "",
   sel: new Set(),     // gewählte Filter-Tags (klein)
   timers: [],
+  favs: new Set(),    // Favoriten (Rezept-IDs)
+  onlyFav: false,
+  layout: "rows",     // rows | tiles | text | cards
 };
 const urlCache = new Map();
 const originals = new Map(); // frisch aufgenommene Originalfotos, zum Sichern in OneDrive
@@ -41,8 +45,33 @@ function fmtAmount(v, unit = "") {
   return v.toLocaleString("de-CH", { maximumFractionDigits: v < 10 ? 2 : 1 });
 }
 
-const timeText = (r) => (!r.time ? "" : /^\d+([.,]\d+)?$/.test(r.time) ? `${r.time} Min.` : r.time);
-const subtitle = (r) => [r.category, timeText(r)].filter(Boolean).join(" · ");
+// Uhr-Symbol: Kreis, Zeiger nach oben, kleine Striche rundherum
+const CLOCK = (() => {
+  let t = "";
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6, c = Math.cos(a), s = Math.sin(a);
+    if (i === 0) continue; // oben sitzt der Knopf
+    t += `M${(12 + 9.4 * s).toFixed(2)} ${(13 - 9.4 * c).toFixed(2)}L${(12 + 10.9 * s).toFixed(2)} ${(13 - 10.9 * c).toFixed(2)}`;
+  }
+  return `<svg class="clock" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.6"/><path d="M12 13V8.2M10.4 2.6h3.2"/><path class="ticks" d="${t}"/></svg>`;
+})();
+const UNIT_SHORT = [[/^(min|minute)/i, "′"], [/^(std|stunde)/i, "h"], [/^sek/i, "″"], [/^tag/i, " Tg."], [/^woche/i, " Wo."], [/^monat/i, " Mt."], [/^n(a|ä)cht/i, " Nacht"]];
+/** «30 Min.» → «30′», «1½ Std. köcheln» → «1½h», «7–10 Tage pökeln» → «7–10 Tg.» */
+function shortTime(part) {
+  part = part.trim();
+  if (/^\d+([.,]\d+)?$/.test(part)) return part + "′";
+  const m = /([\d½][\d½.,]*(?:\s*[–-]\s*[\d½][\d½.,]*)?)\s*(Minuten|Min\.?|Stunden|Std\.?|Sekunden|Sek\.?|Tagen?|Tage|Wochen?|Monaten?|Monate|Nacht|Nächte)/i.exec(part);
+  if (!m) return part;
+  const u = UNIT_SHORT.find(([re]) => re.test(m[2]));
+  return m[1].replace(/\s+/g, "") + (u ? u[1] : " " + m[2]);
+}
+function timeHTML(time) {
+  if (!time) return "";
+  const parts = String(time).split(/\s*\+\s*/).map(shortTime).filter(Boolean);
+  if (!parts.length) return "";
+  return `<span class="time" title="${esc(time)}">${CLOCK}<b>${esc(parts[0])}</b>${parts.length > 1 ? `<sup>+${esc(parts.slice(1).join(" +"))}</sup>` : ""}</span>`;
+}
+const subHTML = (r) => [r.category ? `<span class="cat">${esc(r.category)}</span>` : "", timeHTML(r.time)].filter(Boolean).join(' <span class="sep">·</span> ');
 
 function matches(r, q) {
   q = q.trim().toLowerCase();
@@ -69,10 +98,21 @@ function flag(name) {
   const c = FLAGS[lc(name)];
   return c ? String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65)) : null;
 }
-function tagChip(t, withName = false) {
-  const f = flag(t);
-  if (f) return `<span class="tag flag" title="${esc(t)}">${f}${withName ? ` <span>${esc(t)}</span>` : ""}</span>`;
+const iconOf = (t) => state.tagIcons[lc(t)] || flag(t);
+function tagChip(t) {
+  const ic = iconOf(t);
+  if (ic) return `<span class="tag icon" title="${esc(t)}">${ic}</span>`;
   return `<span class="tag g${state.tagGroups[lc(t)] || 0}">${esc(t)}</span>`;
+}
+/** Icons zuerst (eine Zeile), danach die Text-Tags. */
+function splitTags(tags) {
+  const icons = [], seen = new Set(), texts = [];
+  for (const t of tags) {
+    const ic = iconOf(t);
+    if (ic) { if (!seen.has(ic)) { seen.add(ic); icons.push(t); } }
+    else texts.push(t);
+  }
+  return { icons, texts };
 }
 
 // ---------- Tags & Filter ----------
@@ -91,14 +131,37 @@ function displayNames() {
 }
 function filterRecipes(sel = state.sel, q = state.search) {
   return state.recipes.filter((r) => {
+    if (state.onlyFav && !state.favs.has(r.id)) return false;
     if (!matches(r, q)) return false;
     const ts = tagSet(r);
     for (const s of sel) if (!ts.has(s)) return false;
     return true;
   });
 }
-function saveSel() { try { localStorage.setItem("rezepte-filter", JSON.stringify([...state.sel])); } catch {} }
-function loadSel() { try { state.sel = new Set(JSON.parse(localStorage.getItem("rezepte-filter") || "[]")); } catch {} }
+function saveSel() {
+  try {
+    localStorage.setItem("rezepte-filter", JSON.stringify([...state.sel]));
+    localStorage.setItem("rezepte-onlyfav", state.onlyFav ? "1" : "");
+  } catch {}
+}
+function loadSel() {
+  try {
+    state.sel = new Set(JSON.parse(localStorage.getItem("rezepte-filter") || "[]"));
+    state.onlyFav = localStorage.getItem("rezepte-onlyfav") === "1";
+  } catch {}
+}
+async function toggleFav(id) {
+  if (state.favs.has(id)) state.favs.delete(id); else state.favs.add(id);
+  await db.setKV("favorites", [...state.favs]);
+}
+const LAYOUTS = ["rows", "tiles", "text"];
+const LAYOUT_NAMES = { rows: "Zeilen", tiles: "Kacheln", text: "Nur Text", cards: "Grosse Karten" };
+function loadLayout() {
+  let l = "";
+  try { l = localStorage.getItem("rezepte-layout") || ""; } catch {}
+  if (!l) l = getComputedStyle(document.documentElement).getPropertyValue("--list-default").trim().replace(/"/g, "");
+  state.layout = LAYOUT_NAMES[l] ? l : "rows";
+}
 
 // ---------- Kleine UI-Helfer ----------
 
@@ -240,6 +303,7 @@ async function load() {
   state.lastImport = (await db.getKV("lastImport")) || null;
   state.tagGroups = (await db.getKV("tagGroups")) || {};
   state.groupNames = (await db.getKV("groupNames")) || [];
+  state.tagIcons = (await db.getKV("tagIcons")) || {};
   // Fotos: alte Schlüssel ("R001") auf das neue Format ("R001|1") umstellen
   for (const key of await db.photoKeys()) {
     let id = key, n = 1;
@@ -248,15 +312,19 @@ async function load() {
     state.photos.set(id, [...new Set([...photoList(id), n])].sort((a, b) => a - b));
   }
   loadSel();
+  loadLayout();
+  state.favs = new Set((await db.getKV("favorites")) || []);
   try { state.timers = JSON.parse(localStorage.getItem("rezepte-timers") || "[]"); } catch { state.timers = []; }
 }
 
 async function saveRecipes() {
+  linkIndex = null; // Verweise neu aufbauen
   await db.setKV("recipes", state.recipes);
   await db.setKV("warnings", state.warnings);
   await db.setKV("lastImport", state.lastImport);
   await db.setKV("tagGroups", state.tagGroups);
   await db.setKV("groupNames", state.groupNames);
+  await db.setKV("tagIcons", state.tagIcons);
 }
 
 /** Ordnet einen Dateinamen einem Rezept zu: R001.jpg → (R001, 1), R001_02.jpg → (R001, 2). */
@@ -282,7 +350,7 @@ async function importFiles(files) {
     if (excel.length) {
       const result = importRecipes(await readWorkbook(await excel[0].arrayBuffer()));
       Object.assign(state, {
-        recipes: result.recipes, warnings: result.warnings, tagGroups: result.tagGroups,
+        recipes: result.recipes, warnings: result.warnings, tagGroups: result.tagGroups, tagIcons: result.tagIcons || {},
         groupNames: result.groups, lastImport: Date.now(),
       });
       await saveRecipes();
@@ -452,6 +520,8 @@ function goBack() {
 
 function render() {
   const r = route();
+  document.querySelector(".cook")?.remove();
+  document.body.classList.remove("cooking");
   releaseWakeLock();
   if (r.view === "detail") {
     const recipe = state.recipes.find((x) => x.id === r.id);
@@ -469,6 +539,7 @@ function renderList() {
     <header class="bar">
       <h1>Rezepte</h1>
       <div class="bar-actions">
+        <button class="icon-btn" id="btnLayout" aria-label="Ansicht wechseln">${icons["layout_" + state.layout] || icons.layout_rows}</button>
         <button class="icon-btn" id="btnImport" aria-label="Importieren">${icons.import}</button>
         <a class="icon-btn" href="#/einstellungen" aria-label="Einstellungen">${icons.gear}</a>
       </div>
@@ -478,7 +549,7 @@ function renderList() {
       <div class="search-wrap">
         <input id="search" type="search" placeholder="Rezept oder Zutat suchen" value="${esc(state.search)}" autocomplete="off">
       </div>
-      <div class="chips" id="chips"></div>
+      <div class="chiprows" id="chips"></div>
       <ul class="list" id="list"></ul>
     ` : `
       <div class="empty">
@@ -491,6 +562,14 @@ function renderList() {
   `;
   document.getElementById("btnImport").onclick = () => importInput.click();
   document.getElementById("btnImport2")?.addEventListener("click", () => importInput.click());
+  document.getElementById("btnLayout").onclick = () => {
+    const i = LAYOUTS.indexOf(state.layout);
+    state.layout = LAYOUTS[(i + 1) % LAYOUTS.length];
+    try { localStorage.setItem("rezepte-layout", state.layout); } catch {}
+    document.getElementById("btnLayout").innerHTML = icons["layout_" + state.layout];
+    toast(`Ansicht: ${LAYOUT_NAMES[state.layout]}`, 1500);
+    renderItems();
+  };
   document.getElementById("odRelogin")?.addEventListener("click", () => od.login());
   const search = document.getElementById("search");
   if (search) search.oninput = () => { state.search = search.value; renderChips(); renderItems(); };
@@ -498,6 +577,7 @@ function renderList() {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.open) return openFilterSheet();
+    if (b.dataset.fav) { state.onlyFav = !state.onlyFav; saveSel(); renderChips(); renderItems(); return; }
     const t = b.dataset.t;
     if (state.sel.has(t)) state.sel.delete(t); else state.sel.add(t);
     saveSel(); renderChips(); renderItems();
@@ -506,42 +586,59 @@ function renderList() {
   renderItems();
 }
 
-/** Zeile unter der Suche: Filter-Knopf, gewählte Filter, Schnellwahl der Gänge. */
+/** Drei Zeilen unter der Suche: 1) Filter, Favoriten, Gang · 2) Ernährung · 3) alles andere zum Wischen.
+ *  Es erscheinen nur Tags, die bei der aktuellen Auswahl noch Treffer haben. */
 function renderChips(names = displayNames()) {
   const el = document.getElementById("chips");
   if (!el) return;
-  const n = state.sel.size;
-  let html = `<button class="chip filter-chip${n ? " active" : ""}" data-open="1">${icons.filter}<span>Filter${n ? ` · ${n}` : ""}</span></button>`;
-  html += [...state.sel].map((t) => `<button class="chip active" data-t="${esc(t)}">${flag(names.get(t) || t) || ""} ${esc(names.get(t) || t)} ✕</button>`).join("");
-  if (!n) {
-    // Schnellwahl: Tags der ersten Gruppe (Gang), nur solche mit Treffern
-    const first = Object.entries(state.tagGroups).filter(([, g]) => g === 1).map(([t]) => t);
-    const base = filterRecipes(new Set());
-    html += first.filter((t) => base.some((r) => tagSet(r).has(t)))
-      .map((t) => `<button class="chip" data-t="${esc(t)}">${esc(names.get(t) || t)}</button>`).join("");
-  }
-  el.innerHTML = html;
+  const gi = (name, fallback) => { const k = state.groupNames.findIndex((g) => lc(g) === name); return k >= 0 ? k + 1 : fallback; };
+  const gGang = gi("gang", 1), gErn = gi("ernährung", -1);
+  const cur = filterRecipes();
+  const avail = (t) => state.sel.has(t) || cur.some((r) => tagSet(r).has(t));
+  const ordered = [...Object.keys(state.tagGroups), ...[...names.keys()].filter((t) => !(t in state.tagGroups))].filter((t) => names.has(t));
+  const chip = (t) => {
+    const nm = names.get(t) || t, ic = iconOf(nm);
+    return `<button class="chip${state.sel.has(t) ? " active" : ""}" data-t="${esc(t)}">${ic ? ic + " " : ""}${esc(nm)}</button>`;
+  };
+  const row1 = ordered.filter((t) => state.tagGroups[t] === gGang && avail(t));
+  const row2 = ordered.filter((t) => state.tagGroups[t] === gErn && avail(t));
+  const rest = ordered.filter((t) => state.tagGroups[t] !== gGang && state.tagGroups[t] !== gErn && avail(t))
+    .sort((a, b) => state.sel.has(b) - state.sel.has(a));
+  const n = state.sel.size + (state.onlyFav ? 1 : 0);
+  el.innerHTML =
+    `<div class="chips">` +
+      `<button class="chip filter-chip${n ? " active" : ""}" data-open="1">${icons.filter}<span>Filter${n ? ` · ${n}` : ""}</span></button>` +
+      (state.favs.size || state.onlyFav ? `<button class="chip fav-chip${state.onlyFav ? " active" : ""}" data-fav="1">${icons.starFill}<span>Favoriten</span></button>` : "") +
+      row1.map(chip).join("") +
+    `</div>` +
+    (row2.length ? `<div class="chips">${row2.map(chip).join("")}</div>` : "") +
+    (rest.length ? `<div class="chips">${rest.map(chip).join("")}</div>` : "");
 }
 
 function renderItems() {
   const list = document.getElementById("list");
   if (!list) return;
   const items = filterRecipes().sort((a, b) => a.title.localeCompare(b.title, "de"));
+  list.className = `list l-${state.layout}`;
   if (!items.length) {
     list.innerHTML = `<li class="none">Keine Rezepte gefunden.</li>`;
     return;
   }
+  let lastLetter = "";
   list.innerHTML = items.map((r) => {
     const first = photoList(r.id)[0];
+    const letter = r.title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").charAt(0).toUpperCase();
+    const head = state.layout === "text" && letter !== lastLetter ? `<li class="letter">${esc(letter)}</li>` : "";
+    lastLetter = letter;
     const extra = r.tags.filter((t) => lc(t) !== lc(r.category));
-    return `
+    return `${head}
     <li>
       <a class="row" href="#/r/${encodeURIComponent(r.id)}">
         <div class="thumb">${first ? `<img alt="" data-id="${esc(r.id)}" data-n="${first}">` : icons.fork}</div>
         <div class="row-text">
-          <div class="row-title">${esc(r.title)}</div>
-          ${subtitle(r) ? `<div class="row-sub">${esc(subtitle(r))}</div>` : ""}
-          ${extra.length ? `<div class="row-tags">${extra.map((t) => tagChip(t)).join("")}</div>` : ""}
+          <div class="row-title">${esc(r.title)}${state.favs.has(r.id) ? `<span class="star-mini">${icons.starFill}</span>` : ""}</div>
+          ${subHTML(r) ? `<div class="row-sub">${subHTML(r)}</div>` : ""}
+          ${extra.length ? (() => { const sp = splitTags(extra); return `<div class="row-tags">${[...sp.icons, ...sp.texts].map((t) => tagChip(t)).join("")}</div>`; })() : ""}
         </div>
         <div class="chev">›</div>
       </a>
@@ -582,7 +679,7 @@ function openFilterSheet() {
         .sort((a, b) => (b.on - a.on) || (names.get(a.t) || a.t).localeCompare(names.get(b.t) || b.t, "de"));
       if (!shown.length) continue;
       body += `<section class="fgroup"><h3>${esc(g)}</h3><div class="fchips">${shown.map(({ t, on, cnt }) =>
-        `<button class="fchip${on ? " on" : ""}" data-t="${esc(t)}">${flag(names.get(t) || t) ? flag(names.get(t) || t) + " " : ""}${esc(names.get(t) || t)}${on ? "" : ` <small>${cnt}</small>`}</button>`).join("")}</div></section>`;
+        `<button class="fchip${on ? " on" : ""}" data-t="${esc(t)}">${iconOf(names.get(t) || t) ? iconOf(names.get(t) || t) + " " : ""}${esc(names.get(t) || t)}${on ? "" : ` <small>${cnt}</small>`}</button>`).join("")}</div></section>`;
     }
     return { body, total };
   };
@@ -618,35 +715,114 @@ function unitSeconds(u) {
   return 3600;
 }
 /** Schritt-Text mit antippbaren Zeitangaben. */
-function stepHTML(text) {
+// ---------- Verweise auf andere Rezepte ----------
+// Ein Rezept wird über seinen Titel gefunden (der Teil vor einer Klammer oder einem Komma,
+// Bindestriche/Leerzeichen egal) oder ausdrücklich mit [[Titel]] bzw. [[R024]] in der Excel.
+let linkIndex = null, linkSelf = "";
+const normKey = (t) => lc(t).normalize("NFC").replace(/[-\s]+/g, " ").trim();
+function buildLinkIndex() {
+  const keys = [];
+  for (const r of state.recipes) {
+    const full = r.title.trim(), short = full.split(/\s*[(,]/)[0].trim();
+    for (const k of new Set([full, short])) if (k.length >= 4) keys.push({ k, id: r.id });
+  }
+  keys.sort((a, b) => b.k.length - a.k.length);
+  const pat = keys.map(({ k }) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[-\s]+/g, "[-\\s]?")).join("|");
+  linkIndex = {
+    re: pat ? new RegExp(`\\[\\[([^\\]]+)\\]\\]|(?<![\\p{L}\\d])(${pat})(?![\\p{L}\\d])`, "giu") : null,
+    byKey: new Map(keys.map(({ k, id }) => [normKey(k), id])),
+  };
+}
+function findRecipeId(name) {
+  const n = name.trim();
+  if (state.recipes.some((r) => r.id === n)) return n;
+  return linkIndex.byKey.get(normKey(n)) || linkIndex.byKey.get(normKey(n.split(/\s*[(,]/)[0])) || null;
+}
+/** Text escapen und Rezeptnamen verlinken (nicht das aktuelle Rezept selbst). */
+function linkText(text) {
+  if (!text) return "";
+  if (!linkIndex) buildLinkIndex();
+  if (!linkIndex.re) return esc(text);
   let out = "", last = 0;
-  for (const m of text.matchAll(TIME_RE)) {
-    const secs = Math.round(num(m[1]) * unitSeconds(m[3]));
+  for (const m of text.matchAll(linkIndex.re)) {
+    const label = m[1] ?? m[2], id = findRecipeId(label);
     out += esc(text.slice(last, m.index));
-    if (secs > 0 && secs <= 12 * 3600) {
-      out += `<button class="tmr" data-s="${secs}" data-l="${esc(m[0])}">${icons.clock}${esc(m[0])}</button>`;
-    } else out += esc(m[0]);
+    out += id && id !== linkSelf ? `<a class="rlink" href="#/r/${encodeURIComponent(id)}">${esc(label)}</a>` : esc(label);
     last = m.index + m[0].length;
   }
   return out + esc(text.slice(last));
 }
 
-let audioCtx = null;
+function stepHTML(text) {
+  let out = "", last = 0;
+  for (const m of text.matchAll(TIME_RE)) {
+    const secs = Math.round(num(m[1]) * unitSeconds(m[3]));
+    out += linkText(text.slice(last, m.index));
+    if (secs > 0 && secs <= 12 * 3600) {
+      out += `<button class="tmr" data-s="${secs}" data-l="${esc(m[0])}">${icons.clock}${esc(m[0])}</button>`;
+    } else out += esc(m[0]);
+    last = m.index + m[0].length;
+  }
+  return out + linkText(text.slice(last));
+}
+
+// ---------- Klingel wie bei einer Eieruhr ----------
+let audioCtx = null, ringBuf = null, ringSrc = null;
 function unlockAudio() {
-  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch {}
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state !== "running") audioCtx.resume();
+  } catch {}
+}
+// iOS gibt Ton erst nach einer Berührung frei – darum bei jeder Berührung entsperren
+document.addEventListener("pointerdown", unlockAudio, { passive: true });
+
+/** Mechanische Glocke: ein Klöppel schlägt ~22× pro Sekunde auf eine Metallschale.
+ *  Gerechnet als Resonatoren (Glocken-Teiltöne), die bei jedem Schlag angestossen werden. */
+function makeRing() {
+  const sr = audioCtx.sampleRate, ringSec = 2.4, pause = 0.7, bursts = 3;
+  const len = Math.round(sr * (ringSec + pause) * bursts);
+  const buf = audioCtx.createBuffer(1, len, sr), d = buf.getChannelData(0);
+  const f0 = 1520, partials = [[1, 1, 0.9], [2.43, 0.55, 0.55], [3.98, 0.35, 0.38], [5.72, 0.22, 0.25], [0.5, 0.18, 1.6]];
+  const st = partials.map(([r, a, tau]) => ({ w: 2 * Math.PI * f0 * r / sr, a, k: Math.exp(-1 / (tau * 0.32 * sr)), amp: 0, ph: Math.random() * 6 }));
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const hit = Math.round(sr / 22);
+  let click = 0;
+  for (let n = 0; n < len; n++) {
+    const t = n / sr, cyc = t % (ringSec + pause), on = cyc < ringSec;
+    if (on && n % hit === 0) {
+      const v = 0.75 + 0.25 * rnd();
+      for (const p of st) p.amp = Math.min(p.amp + p.a * v * 0.55, p.a * 1.4);
+      click = 0.35 * v;
+    }
+    let y = 0;
+    for (const p of st) { y += p.amp * Math.sin(p.ph += p.w); p.amp *= p.k; }
+    y += click * (rnd() * 2 - 1); click *= 0.9;
+    d[n] = y;
+  }
+  let peak = 0; for (let n = 0; n < len; n++) peak = Math.max(peak, Math.abs(d[n]));
+  const g = 0.85 / (peak || 1);
+  for (let n = 0; n < len; n++) d[n] *= g;
+  return buf;
+}
+function stopRing() {
+  try { ringSrc?.stop(); } catch {}
+  ringSrc = null;
+  try { if (navigator.audioSession) navigator.audioSession.type = "auto"; } catch {}
 }
 function beep() {
+  unlockAudio();
+  navigator.vibrate?.([400, 150, 400, 150, 400]);
   if (!audioCtx) return;
-  const t0 = audioCtx.currentTime;
-  for (let i = 0; i < 4; i++) {
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
-    g.gain.setValueAtTime(0.0001, t0 + i * 0.45);
-    g.gain.exponentialRampToValueAtTime(0.4, t0 + i * 0.45 + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.45 + 0.3);
-    o.start(t0 + i * 0.45); o.stop(t0 + i * 0.45 + 0.32);
-  }
-  navigator.vibrate?.([300, 150, 300]);
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {} // klingelt auch bei Lautlos-Schalter
+  ringBuf = ringBuf || makeRing();
+  stopRing();
+  const src = audioCtx.createBufferSource(), g = audioCtx.createGain();
+  g.gain.value = 0.9;
+  src.buffer = ringBuf; src.connect(g); g.connect(audioCtx.destination);
+  src.onended = () => { if (ringSrc === src) stopRing(); };
+  src.start();
+  ringSrc = src;
 }
 function saveTimers() { try { localStorage.setItem("rezepte-timers", JSON.stringify(state.timers)); } catch {} }
 function startTimer(seconds, label) {
@@ -674,6 +850,7 @@ function renderTimers() {
       if (!t) return;
       if (b.dataset.a === "plus") { t.end = Math.max(t.end, Date.now()) + 60000; t.rang = false; }
       if (b.dataset.a === "stop") state.timers = state.timers.filter((x) => x !== t);
+      stopRing();
       saveTimers(); renderTimers();
     });
     document.body.appendChild(tray);
@@ -702,10 +879,12 @@ function openTimerSheet(recipeTitle) {
   openSheet(`
     <header class="sheet-head"><span></span><h2>Timer</h2><button class="text-btn right" data-a="close">Schliessen</button></header>
     <div class="sheet-body"><div class="tgrid">${presets.map((m) => `<button data-m="${m}">${m < 60 ? m + " Min." : (m / 60) + " Std."}</button>`).join("")}</div>
-    <p class="fine">Tipp: Zeitangaben in den Schritten antippen startet direkt einen Timer.</p></div>
+    <p class="fine">Tipp: Zeitangaben in den Schritten antippen startet direkt einen Timer.</p>
+    <button class="text-btn ring-test" data-a="test">🔔 Klingel testen</button></div>
   `, (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.a === "test") { if (ringSrc) stopRing(); else beep(); return; }
     if (b.dataset.m) { const m = Number(b.dataset.m); startTimer(m * 60, `${recipeTitle} · ${m < 60 ? m + " Min." : m / 60 + " Std."}`); }
     closeSheet();
   });
@@ -714,6 +893,7 @@ function openTimerSheet(recipeTitle) {
 // ---------- Rezeptseite ----------
 
 function renderDetail(r) {
+  linkSelf = r.id;
   // Ein Faktor für alles: per Portionen-Knopf oder durch Eingabe einer Zutatenmenge
   let f = 1;
   const base = r.servings || 0;
@@ -733,6 +913,9 @@ function renderDetail(r) {
     return [a, ing.unit].filter(Boolean).join(" ");
   };
   const isLink = /^https?:\/\//i.test(r.source);
+  // Antippbar: in Excel als «Anpassbar» markierte Zutaten; ohne Markierung alle Gewichts- und Volumenangaben
+  const anyMain = r.ingredients.some((i) => i.main);
+  const canEdit = (ing) => ing.amount != null && (anyMain ? ing.main : /^(mg|g|kg|ml|cl|dl|l)$/i.test(ing.unit));
 
   app.innerHTML = `
     <div class="detail">
@@ -744,9 +927,16 @@ function renderDetail(r) {
         <button class="hero-btn photo" id="btnPhoto" aria-label="Fotos">${icons.camera}${ns.length > 1 ? `<b class="pcount">${ns.length}</b>` : ""}</button>
       </div>
       <div class="content">
-        <h1 class="title">${esc(r.title)}</h1>
-        ${subtitle(r) ? `<p class="sub">${esc(subtitle(r))}</p>` : ""}
-        ${r.tags.length ? `<p class="tags">${r.tags.map((t) => tagChip(t)).join("")}</p>` : ""}
+        <div class="title-row">
+          <h1 class="title">${esc(r.title)}</h1>
+          <button class="fav-btn${state.favs.has(r.id) ? " on" : ""}" id="btnFav" aria-label="Favorit">${state.favs.has(r.id) ? icons.starFill : icons.star}</button>
+        </div>
+        ${subHTML(r) ? `<p class="sub">${subHTML(r)}</p>` : ""}
+        ${(() => {
+          const sp = splitTags(r.tags);
+          return (sp.icons.length ? `<p class="tags icons">${sp.icons.map((t) => `<button class="tag icon" data-name="${esc(t)}" aria-label="${esc(t)}">${iconOf(t)}</button>`).join("")}</p>` : "")
+            + (sp.texts.length ? `<p class="tags">${sp.texts.map((t) => tagChip(t)).join("")}</p>` : "");
+        })()}
         <div class="tools-row">
           ${r.servings ? `<div class="servings">
             <button class="step" id="minus" aria-label="Weniger">−</button>
@@ -754,21 +944,22 @@ function renderDetail(r) {
             <button class="step" id="plus" aria-label="Mehr">+</button>
           </div>` : ""}
           <button class="reset-btn" id="btnReset" hidden>↺ Original</button>
+          ${r.steps.length ? `<button class="cook-btn" id="btnCook">${icons.play}Kochen</button>` : ""}
           <button class="timer-btn" id="btnTimer">${icons.clock}Timer</button>
         </div>
 
         ${r.ingredients.length ? `
           <section>
             <h2>Zutaten</h2>
-            ${r.ingredients.some((i) => i.main && i.amount != null) ? `<p class="fine left">Tipp: Die Menge von ${esc(r.ingredients.filter((i) => i.main && i.amount != null).map((i) => i.name.split(",")[0]).slice(0, 2).join(" oder "))} antippen und die eigene eingeben, dann rechnet sich alles um.</p>` : ""}
+            ${r.ingredients.some(canEdit) ? `<p class="fine left">Tipp: ${anyMain ? `Die Menge von ${esc(r.ingredients.filter(canEdit).map((i) => i.name.split(",")[0]).slice(0, 2).join(" oder "))}` : "Eine Menge"} antippen und die eigene eingeben, dann rechnet sich alles um.</p>` : ""}
             ${groups.map((g) => `
               ${g.name ? `<h3>${esc(g.name)}</h3>` : ""}
               <ul class="ingredients">
                 ${g.items.map(({ i, ing }) => `
                   <li data-i="${i}">
                     <span class="check"></span>
-                    <span class="amt${ing.main && ing.amount != null ? " edit" : ""}" data-amt="${i}">${esc(amount(ing))}</span>
-                    <span class="name">${esc(ing.name)}</span>
+                    <span class="amt${canEdit(ing) ? " edit" : ""}" data-amt="${i}">${esc(amount(ing))}</span>
+                    <span class="name">${linkText(ing.name)}</span>
                   </li>`).join("")}
               </ul>`).join("")}
           </section>` : ""}
@@ -781,7 +972,7 @@ function renderDetail(r) {
             </ol>
           </section>` : ""}
 
-        ${r.notes ? `<section><h2>Notizen</h2><p class="pre">${esc(r.notes)}</p></section>` : ""}
+        ${r.notes ? `<section><h2>Notizen</h2><p class="pre">${linkText(r.notes)}</p></section>` : ""}
         ${r.source ? `<section><h2>Quelle</h2><p class="source">${isLink
           ? `<a href="${esc(r.source)}" target="_blank" rel="noopener">${esc(r.source)}</a>`
           : esc(r.source)}</p></section>` : ""}
@@ -798,9 +989,18 @@ function renderDetail(r) {
     dots.querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k === i));
   }, { passive: true });
 
+  app.querySelectorAll(".tags.icons .tag.icon").forEach((b) => { b.onclick = () => toast(b.dataset.name, 1800); });
   document.getElementById("btnBack").onclick = goBack;
   document.getElementById("btnPhoto").onclick = () => openPhotoSheet(r.id);
   document.getElementById("btnTimer").onclick = () => openTimerSheet(r.title);
+  document.getElementById("btnCook")?.addEventListener("click", () => openCook(r, () => f));
+  document.getElementById("btnFav").onclick = async () => {
+    await toggleFav(r.id);
+    const on = state.favs.has(r.id), b = document.getElementById("btnFav");
+    b.classList.toggle("on", on);
+    b.innerHTML = on ? icons.starFill : icons.star;
+    toast(on ? "Zu Favoriten hinzugefügt" : "Aus Favoriten entfernt", 1500);
+  };
 
   const updateServings = () => {
     const t = document.getElementById("servText");
@@ -864,7 +1064,8 @@ function renderDetail(r) {
   });
 
   app.querySelectorAll(".ingredients li").forEach((li) => {
-    li.onclick = () => {
+    li.onclick = (e) => {
+      if (e.target.closest("a")) return; // Rezept-Link: nicht abhaken
       const i = Number(li.dataset.i);
       if (checked.has(i)) checked.delete(i); else checked.add(i);
       li.classList.toggle("done", checked.has(i));
@@ -874,6 +1075,78 @@ function renderDetail(r) {
     b.onclick = () => { startTimer(Number(b.dataset.s), `${r.title} · ${b.dataset.l}`); toast(`Timer ${b.dataset.l} läuft`); };
   });
 
+  requestWakeLock();
+}
+
+// ---------- Kochmodus ----------
+
+const STOP = new Set("frisch frische frischer grosse grosser grosses kleine kleiner kleines ganze ganzen gerieben geriebener gehackt gehackte gewürfelt geschnitten weich weiche lauwarm kalte kalt eiskalt etwas wenig oder und mit ohne für zum zur nach belieben gekocht gekochte fein feine grob grobe halbiert entkernt optional stück scheiben dunkle dunkler weisse weisser schwarzer rote roter grüne grüner gelbe gelber mageres magerer".split(" "));
+/** Suchwörter einer Zutat: Wortanfang (und Wortende bei langen Wörtern), z. B. «Schweinsschnitzel» → schwein, nitzel */
+function keyTokens(name) {
+  const words = lc(name).replace(/\([^)]*\)/g, " ").split(",")[0].split(/[^a-zäöüéèàçß]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+  const out = [];
+  for (const w of words) {
+    const stem = w.replace(/(en|n|e|s)$/, "");
+    out.push(stem.slice(0, Math.min(stem.length, 7)));
+    if (w.length >= 8) out.push(w.slice(-6), stem.slice(-4)); // z. B. Weiss-wein, Zitronen-saft
+  }
+  return out;
+}
+/** Welche Zutaten gehören zu einem Schritt? Über den Namen oder den Gruppennamen (z. B. «Teig», «Sud»). */
+function stepIngredients(r, text) {
+  const t = lc(text), out = [];
+  r.ingredients.forEach((ing, i) => {
+    if (ing.group && ing.group.length >= 3 && t.includes(lc(ing.group))) out.push(i);
+    else if (keyTokens(ing.name).some((k) => t.includes(k))) out.push(i);
+  });
+  return out;
+}
+
+function openCook(r, getF) {
+  let i = 0;
+  const n = r.steps.length;
+  const amount = (ing) => [ing.amount != null ? fmtAmount(ing.amount * getF(), ing.unit) : ing.amountText, ing.unit].filter(Boolean).join(" ");
+  const ingList = (idx) => `<ul class="cook-ing">${idx.map((k) => { const ing = r.ingredients[k]; return `<li><b>${esc(amount(ing))}</b><span>${linkText(ing.name)}</span></li>`; }).join("")}</ul>`;
+  const el = document.createElement("div");
+  el.className = "cook";
+  document.body.appendChild(el);
+  document.body.classList.add("cooking");
+  const page = () => {
+    if (i === 0) return `<p class="cook-kicker">Bereitlegen</p><h2 class="cook-title">Zutaten</h2>${ingList(r.ingredients.map((_, k) => k))}`;
+    const s = r.steps[i - 1], idx = stepIngredients(r, s);
+    return `<p class="cook-kicker">Schritt ${i} von ${n}</p><p class="cook-step">${stepHTML(s)}</p>${idx.length ? `<div class="cook-need"><h3>Dafür</h3>${ingList(idx)}</div>` : ""}`;
+  };
+  const draw = () => {
+    el.innerHTML = `
+      <header class="cook-head"><button class="cook-x" data-a="x" aria-label="Kochmodus beenden">✕</button><span class="cook-name">${esc(r.title)}</span><span class="cook-count">${i}/${n}</span></header>
+      <div class="cook-bar"><i style="width:${n ? (i / n) * 100 : 0}%"></i></div>
+      <main class="cook-body">${page()}</main>
+      <footer class="cook-foot">
+        <button class="cook-nav" data-a="prev"${i === 0 ? " disabled" : ""}>‹ Zurück</button>
+        <button class="cook-nav next" data-a="next">${i === 0 ? "Los geht's ›" : i === n ? "Fertig" : "Weiter ›"}</button>
+      </footer>`;
+    el.querySelectorAll(".tmr").forEach((b) => {
+      b.onclick = () => { startTimer(Number(b.dataset.s), `${r.title} · ${b.dataset.l}`); toast(`Timer ${b.dataset.l} läuft`); };
+    });
+  };
+  const close = () => { el.remove(); document.body.classList.remove("cooking"); };
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-a]");
+    if (!b) return;
+    if (b.dataset.a === "x") close();
+    if (b.dataset.a === "prev" && i > 0) { i--; draw(); }
+    if (b.dataset.a === "next") { if (i === n) close(); else { i++; draw(); } }
+  });
+  let x0 = null;
+  el.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  el.addEventListener("touchend", (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) < 60) return;
+    if (dx < 0 && i < n) { i++; draw(); } else if (dx > 0 && i > 0) { i--; draw(); }
+  });
+  draw();
   requestWakeLock();
 }
 
@@ -1052,6 +1325,13 @@ const icons = {
   camera: `<svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h2.5l1.5-2h6l1.5 2H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>`,
   filter: `<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>`,
   clock: `<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2h5"/></svg>`,
+  star: `<svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>`,
+  starFill: `<svg viewBox="0 0 24 24" class="filled"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>`,
+  play: `<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg>`,
+  layout_rows: `<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="5" height="5" rx="1"/><rect x="3.5" y="14.5" width="5" height="5" rx="1"/><path d="M11.5 7h9M11.5 17h9"/></svg>`,
+  layout_tiles: `<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>`,
+  layout_text: `<svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h11"/></svg>`,
+  layout_cards: `<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="10" rx="1.5"/><path d="M4 17h16M4 20.5h10"/></svg>`,
 };
 
 // ---------- Start ----------
