@@ -103,6 +103,7 @@ export function importRecipes(sheets) {
         amountText,
         unit: t.value(cells, ["Einheit"]),
         name,
+        main: !!t.value(cells, ["Anpassbar", "Hauptzutat"]),
       });
     }
   }

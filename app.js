@@ -760,14 +760,14 @@ function renderDetail(r) {
         ${r.ingredients.length ? `
           <section>
             <h2>Zutaten</h2>
-            ${r.ingredients.some((i) => i.amount != null) ? `<p class="fine left">Tipp: Eine Menge antippen und die eigene eingeben, dann rechnet sich alles um.</p>` : ""}
+            ${r.ingredients.some((i) => i.main && i.amount != null) ? `<p class="fine left">Tipp: Die Menge von ${esc(r.ingredients.filter((i) => i.main && i.amount != null).map((i) => i.name.split(",")[0]).slice(0, 2).join(" oder "))} antippen und die eigene eingeben, dann rechnet sich alles um.</p>` : ""}
             ${groups.map((g) => `
               ${g.name ? `<h3>${esc(g.name)}</h3>` : ""}
               <ul class="ingredients">
                 ${g.items.map(({ i, ing }) => `
                   <li data-i="${i}">
                     <span class="check"></span>
-                    <span class="amt${ing.amount != null ? " edit" : ""}" data-amt="${i}">${esc(amount(ing))}</span>
+                    <span class="amt${ing.main && ing.amount != null ? " edit" : ""}" data-amt="${i}">${esc(amount(ing))}</span>
                     <span class="name">${esc(ing.name)}</span>
                   </li>`).join("")}
               </ul>`).join("")}
