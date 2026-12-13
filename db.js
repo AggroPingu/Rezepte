@@ -31,6 +31,7 @@ async function run(store, mode, fn) {
 
 export const getKV = (key) => run("kv", "readonly", (s) => s.get(key));
 export const setKV = (key, value) => run("kv", "readwrite", (s) => s.put(value, key));
+export const delKV = (key) => run("kv", "readwrite", (s) => s.delete(key));
 export const getPhoto = (id) => run("photos", "readonly", (s) => s.get(id));
 export const setPhoto = (id, value) => run("photos", "readwrite", (s) => s.put(value, id));
 export const deletePhoto = (id) => run("photos", "readwrite", (s) => s.delete(id));

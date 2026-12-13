@@ -1,7 +1,7 @@
-/* Rezepte-App · erzeugt mit der Design-Werkstatt · Vorlage: Beere */
-/* Einstellungen: {"preset":"beere","light":{"bg":"#f8f3f4","card":"#ffffff","text":"#24161b","muted":"#7c6a70","line":"#eadde1","accent":"#8c2f55"},"dark":{"bg":"#1a1215","card":"#261b1f","text":"#f4e9ed","muted":"#ae99a1","line":"#3b2b31","accent":"#e08aab"},"font":"system","title":32,"fs":17,"radius":14,"list":"rows","thumb":64,"hero":300,"rowTags":false,"tags":{"g1":"#8c2f55","g2":"#b0712f","g3":"#2c8a83","g4":"#4f63a8","g5":"#a8455c","g6":"#7a5aa8","g7":"#3f86b5","g8":"#5e7d8c","g0":"#8a847b"}} */
-:root{color-scheme:light dark;--font:-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;--fs:17px;--title:32px;--radius:14px;--thumb:64px;--hero:300px;--g0:#8a847b;--g1:#8c2f55;--g2:#b0712f;--g3:#2c8a83;--g4:#4f63a8;--g5:#a8455c;--g6:#7a5aa8;--g7:#3f86b5;--g8:#5e7d8c;--bg:#f8f3f4;--card:#ffffff;--text:#24161b;--muted:#7c6a70;--line:#eadde1;--accent:#8c2f55;--soft:color-mix(in srgb, #8c2f55 16%, #ffffff);--on-accent:#ffffff;}
-@media (prefers-color-scheme: dark){:root{--bg:#1a1215;--card:#261b1f;--text:#f4e9ed;--muted:#ae99a1;--line:#3b2b31;--accent:#e08aab;--soft:color-mix(in srgb, #e08aab 16%, #261b1f);--on-accent:#111111;}}
+/* Rezepte-App · erzeugt mit der Design-Werkstatt · Vorlage: Salbei */
+/* Einstellungen: {"preset":"salbei","light":{"bg":"#f6f3ee","card":"#ffffff","text":"#1f1d1a","muted":"#7a746b","line":"#e6e0d6","accent":"#5b7553"},"dark":{"bg":"#1c1b19","card":"#282623","text":"#f1ede6","muted":"#a39d93","line":"#3a3733","accent":"#93b088"},"font":"system","title":32,"fs":17,"radius":14,"list":"rows","thumb":64,"hero":300,"rowTags":false,"tags":{"g1":"#5b7553","g2":"#b0712f","g3":"#2c8a83","g4":"#4f63a8","g5":"#a8455c","g6":"#7a5aa8","g7":"#3f86b5","g8":"#5e7d8c","g0":"#8a847b"}} */
+:root{color-scheme:light dark;--font:-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;--fs:17px;--title:32px;--radius:14px;--thumb:64px;--hero:300px;--g0:#8a847b;--g1:#5b7553;--g2:#b0712f;--g3:#2c8a83;--g4:#4f63a8;--g5:#a8455c;--g6:#7a5aa8;--g7:#3f86b5;--g8:#5e7d8c;--bg:#f6f3ee;--card:#ffffff;--text:#1f1d1a;--muted:#7a746b;--line:#e6e0d6;--accent:#5b7553;--soft:color-mix(in srgb, #5b7553 16%, #ffffff);--on-accent:#ffffff;}
+@media (prefers-color-scheme: dark){:root{--bg:#1c1b19;--card:#282623;--text:#f1ede6;--muted:#a39d93;--line:#3a3733;--accent:#93b088;--soft:color-mix(in srgb, #93b088 16%, #282623);--on-accent:#111111;}}
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body { font-family: var(--font); font-size: var(--fs); line-height: 1.45; padding-bottom: env(safe-area-inset-bottom); -webkit-text-size-adjust: 100%; }
@@ -144,4 +144,14 @@ section h3 { font-size: 0.88em; color: var(--muted); text-transform: uppercase; 
 .timer.done { background: var(--accent); color: var(--on-accent); animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: 0.7; } }
 .tag.g8 { background: color-mix(in srgb, var(--g8) 16%, var(--card)); color: color-mix(in srgb, var(--g8) 80%, var(--text)); }
+.od-banner { display: block; width: calc(100% - 32px); margin: 0 16px 8px; padding: 10px 14px; border-radius: calc(var(--radius) * 0.85); background: var(--soft); color: var(--accent); font-weight: 600; text-align: left; }
+.field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+.field input { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: calc(var(--radius) * 0.7); border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.uri { display: block; padding: 8px 10px; border-radius: 8px; background: var(--bg); color: var(--text); font-size: 13px; word-break: break-all; cursor: pointer; }
+.help-p { margin: 0; font-size: 15px; color: var(--muted); }
+.switch { display: flex; align-items: center; gap: 10px; padding: 10px 0 0; font-size: 15px; }
+.switch input { width: 20px; height: 20px; accent-color: var(--accent); }
+.text-btn.full { text-align: center; padding: 10px; }
+.pstat { flex: 1; font-size: 13px; color: var(--muted); padding: 9px 0; }
+.pstat.ok { color: var(--accent); font-weight: 600; }
 

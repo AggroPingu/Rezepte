@@ -1,8 +1,8 @@
 // Offline-Unterstützung: App-Dateien werden zwischengespeichert.
 // Online wird immer zuerst die neueste Version geholt.
-const CACHE = "rezepte-v1";
+const CACHE = "rezepte-v4";
 const FILES = [
-  "./", "./index.html", "./style.css", "./app.js", "./xlsx.js", "./importer.js", "./db.js",
+  "./", "./index.html", "./style.css", "./app.js", "./xlsx.js", "./importer.js", "./db.js", "./onedrive.js",
   "./manifest.webmanifest", "./icon-180.png", "./icon-192.png", "./icon-512.png",
 ];
 

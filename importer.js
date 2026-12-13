@@ -72,6 +72,7 @@ export function importRecipes(sheets) {
       title: title || id,
       category: rt.value(cells, ["Kategorie"]),
       servings: parseAmount(rt.value(cells, ["Portionen", "Personen"])),
+      unit: rt.value(cells, ["Portionen-Einheit", "Einheit Portionen", "Mengenbasis"]),
       time: rt.value(cells, ["Zeit", "Zubereitungszeit", "Dauer"]),
       photoFile: rt.value(cells, ["Foto", "Bild", "Fotodatei"]),
       tags: rt.value(cells, ["Tags", "Stichworte", "Schlagworte"]).split(/[,;]/).map((s) => s.trim()).filter(Boolean),
@@ -124,5 +125,19 @@ export function importRecipes(sheets) {
       r.steps = steps.sort((a, b) => a.order - b.order || a.line - b.line).map((s) => s.text).filter(Boolean);
     }
   }
-  return { recipes, warnings };
+  // Optionales Blatt «Tags»: Gruppe → Tag (für die Farben in der App)
+  const tagGroups = {};
+  const groups = [];
+  const tg = findSheet(sheets, ["Tags"]);
+  if (tg) {
+    const t = table(tg);
+    for (const { cells } of t.rows) {
+      const g = t.value(cells, ["Gruppe"]);
+      const tag = t.value(cells, ["Tag"]);
+      if (!g || !tag) continue;
+      if (!groups.includes(g)) groups.push(g);
+      tagGroups[tag.toLowerCase()] = groups.indexOf(g) + 1;
+    }
+  }
+  return { recipes, warnings, tagGroups, groups };
 }
