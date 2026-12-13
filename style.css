@@ -241,10 +241,11 @@ a.rlink { color: var(--accent); font-weight: 600; text-decoration: underline; te
 /* Piktogramme: gleiche Grösse und Strichstärke, zarte Farben */
 .pic{width:1.2em;height:1.2em;vertical-align:-.26em;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .pic .f{fill:currentColor;fill-opacity:.22}.pic .f2{fill:currentColor;fill-opacity:.45}.pic .thin{stroke-width:.9}
-.pic-steak .f{fill-opacity:.38}.pic-steak .fat{stroke:#fff4ec;stroke-width:1.2}.pic-steak .bone{fill:#fff4ec;stroke:currentColor;stroke-width:1}
-.pic-blitz .f{fill-opacity:.55}.pic-crevette .f{fill-opacity:.3}.pic-glas .f{fill-opacity:.25}
-.pic-blaetter{color:#7aa862}.pic-vegan{color:#5b9a4e}.pic-steak{color:#c45e5e}.pic-crevette{color:#e0905f}.pic-glas{color:#bf8f4f}.pic-schneeflocke{color:#64a2c4;stroke-width:1.1}.pic-blitz{color:#e3b52b}
-.pic-uhr .ticks{stroke-width:.9}.pic-vegan .v{stroke-width:1.9}
+.pic-blaetter,.pic-vegan{color:#7aa862}.pic-vegan .v{stroke-width:1.4}
+.pic-steak{color:#c45e5e}.pic-steak .f{fill-opacity:.38}.pic-steak .fat{stroke:#fff4ec;stroke-width:1.2}.pic-steak .eye{fill:#fff4ec;stroke:#fff4ec;stroke-width:.6}
+.pic-fisch{color:#5d93c6}.pic-fisch .f{fill-opacity:.28}.pic-crevette{color:#e0905f}.pic-crevette .f{fill-opacity:.3}
+.pic-blitz{color:#e3b52b}.pic-blitz .f{fill-opacity:.55}.pic-glas{color:#bf8f4f}.pic-glas .f{fill-opacity:.25}
+.pic-schneeflocke{color:#64a2c4;stroke-width:1.1}.pic-uhr .ticks{stroke-width:.9}
 .tag.icon .pic { width: 1.08em; height: 1.08em; vertical-align: -0.2em; }
 .chip .pic, .fchip .pic { width: 1.25em; height: 1.25em; vertical-align: -0.3em; }
 @media (prefers-color-scheme: dark) { .pic .f { fill-opacity: 0.3; } }
