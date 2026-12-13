@@ -45,16 +45,6 @@ function fmtAmount(v, unit = "") {
   return v.toLocaleString("de-CH", { maximumFractionDigits: v < 10 ? 2 : 1 });
 }
 
-// Uhr-Symbol: Kreis, Zeiger nach oben, kleine Striche rundherum
-const CLOCK = (() => {
-  let t = "";
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6, c = Math.cos(a), s = Math.sin(a);
-    if (i === 0) continue; // oben sitzt der Knopf
-    t += `M${(12 + 9.4 * s).toFixed(2)} ${(13 - 9.4 * c).toFixed(2)}L${(12 + 10.9 * s).toFixed(2)} ${(13 - 10.9 * c).toFixed(2)}`;
-  }
-  return `<svg class="clock" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.6"/><path d="M12 13V8.2M10.4 2.6h3.2"/><path class="ticks" d="${t}"/></svg>`;
-})();
 const UNIT_SHORT = [[/^(min|minute)/i, "′"], [/^(std|stunde)/i, "h"], [/^sek/i, "″"], [/^tag/i, " Tg."], [/^woche/i, " Wo."], [/^monat/i, " Mt."], [/^n(a|ä)cht/i, " Nacht"]];
 /** «30 Min.» → «30′», «1½ Std. köcheln» → «1½h», «7–10 Tage pökeln» → «7–10 Tg.» */
 function shortTime(part) {
@@ -69,7 +59,7 @@ function timeHTML(time) {
   if (!time) return "";
   const parts = String(time).split(/\s*\+\s*/).map(shortTime).filter(Boolean);
   if (!parts.length) return "";
-  return `<span class="time" title="${esc(time)}">${CLOCK}<b>${esc(parts[0])}</b>${parts.length > 1 ? `<sup>+${esc(parts.slice(1).join(" +"))}</sup>` : ""}</span>`;
+  return `<span class="time" title="${esc(time)}">${pic("uhr")}<b>${esc(parts[0])}</b>${parts.length > 1 ? `<sup>+${esc(parts.slice(1).join(" +"))}</sup>` : ""}</span>`;
 }
 const subHTML = (r) => [r.category ? `<span class="cat">${esc(r.category)}</span>` : "", timeHTML(r.time)].filter(Boolean).join(' <span class="sep">·</span> ');
 
@@ -81,6 +71,24 @@ function matches(r, q) {
 }
 
 // ---------- Flaggen ----------
+
+// ---------- Piktogramme (eigene, einheitliche Zeichnungen) ----------
+// Name aus der Spalte «Icon» im Blatt «Tags» → Zeichnung. Alte Emojis werden ebenfalls übersetzt.
+const PIC_SVG = {
+  blaetter: `<path class="f" d="M3.6 8.6c4.3-.6 7.6 1.8 8 6.4-4.3.3-7.3-2-8-6.4z"/><path class="f" d="M20.6 3.4c.6 5.6-2.7 9.8-8 10.4-.1-5.3 3-9.5 8-10.4z"/><path d="M12.2 21c-.3-5.3.4-10 5-14.3M11.7 15.2c-1.3-2.2-3.6-3.8-6-4.6"/>`,
+  vegan: `<circle cx="12" cy="12" r="9.6"/><g transform="translate(3.6 3.4) scale(.7)"><path class="f" d="M3.6 8.6c4.3-.6 7.6 1.8 8 6.4-4.3.3-7.3-2-8-6.4z"/><path class="f" d="M20.6 3.4c.6 5.6-2.7 9.8-8 10.4-.1-5.3 3-9.5 8-10.4z"/><path d="M12.2 21c-.3-5.3.4-10 5-14.3M11.7 15.2c-1.3-2.2-3.6-3.8-6-4.6"/></g>`,
+  steak: `<path class="f" d="M3 11.6C2.6 7.4 6.6 5 11.8 5.2c5.6.2 9.4 2.4 9.2 6.2-.2 4.2-4.4 7.4-9.6 7.4-4.8 0-8.1-2.8-8.4-7.2z"/><path d="M5.1 13.4c.7 2.4 3.2 3.9 6.3 3.9"/><circle cx="15.6" cy="9.4" r="1.5"/><path d="M14.3 10.3c-2.4 1.8-4.6 3.2-7.2 3.2M16.9 8.7l3.6-.9M13.4 11.6c1.2 1.8 3.4 2.8 6.2 2.8"/>`,
+  crevette: `<path class="f" d="M4.6 8.6C9 4.4 18.6 4.8 20.1 11c1 4.6-2.2 8.6-7 8.4l.3-4.2c2.2.1 3.4-1.6 3-3.6-.6-2.8-5.2-3.4-8.6-.8z"/><path class="f" d="M13.3 15.3l-4.8-.9-.6 6 5.3-1z"/><path d="M10.9 5.7l-.3 3.3M14.8 5.9l-1.1 3.3M18.4 8.4l-2.6 2.4M20 12.8l-3.6.2M18.8 16.9l-2.9-2M4.8 8.4C3 7.8 2 6 2.2 3.2M6.2 7.4C5.6 5 6.8 3 9.8 2.4"/><circle cx="6.9" cy="8.5" r=".6" fill="currentColor" stroke="none"/>`,
+  sanduhr: `<path d="M6 3.5h12M6 20.5h12"/><path class="f" d="M7.5 3.5c0 4.4 4.5 5.9 4.5 8.5s-4.5 4.1-4.5 8.5h9c0-4.4-4.5-5.9-4.5-8.5s4.5-4.1 4.5-8.5z"/><path d="M9.5 19h5l-2.5-2.6z" fill="currentColor" stroke="none"/>`,
+  schneeflocke: `<path d="M12 2.8v18.4M4 7.4l16 9.2M4 16.6l16-9.2M9.6 3.8L12 6l2.4-2.2M9.6 20.2L12 18l2.4 2.2M3.2 10.4l3.1-1 -.7-3.1M20.8 13.6l-3.1 1 .7 3.1M3.2 13.6l3.1 1-.7 3.1M20.8 10.4l-3.1-1 .7-3.1"/>`,
+  uhr: `<circle cx="12" cy="13.6" r="7.6"/><path d="M10.2 2.6h3.6M12 2.6V6M18.1 6.5l1.5-1.5M5.9 6.5L4.4 5"/><path class="ticks" d="M12 7.3v1.2M15.2 8.1l-.6 1M17.5 10.4l-1 .6M18.3 13.6h-1.2M17.5 16.8l-1-.6M15.2 19.1l-.6-1M12 19.9v-1.2M8.8 19.1l.6-1M6.5 16.8l1-.6M5.7 13.6h1.2M6.5 10.4l1 .6M8.8 8.1l.6 1"/><path class="hand" d="M12 13.6l3.3-3.6"/><circle cx="12" cy="13.6" r=".9" fill="currentColor" stroke="none"/>`,
+};
+const PIC_ALIAS = { "🌱": "vegan", "🥕": "blaetter", "🥩": "steak", "🐟": "crevette", "🦐": "crevette", "⏳": "sanduhr", "❄️": "schneeflocke", "❄": "schneeflocke",
+  "blätter": "blaetter", blatt: "blaetter", vegetarisch: "blaetter", fleisch: "steak", fisch: "crevette", shrimp: "crevette", schnee: "schneeflocke", clock: "uhr" };
+function pic(name, cls = "") {
+  const k = PIC_SVG[name] ? name : PIC_ALIAS[name];
+  return k ? `<svg class="pic pic-${k}${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${PIC_SVG[k]}</svg>` : null;
+}
 
 const FLAGS = {
   schweiz: "CH", italien: "IT", spanien: "ES", frankreich: "FR", griechenland: "GR", türkei: "TR", libanon: "LB",
@@ -98,7 +106,12 @@ function flag(name) {
   const c = FLAGS[lc(name)];
   return c ? String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65)) : null;
 }
-const iconOf = (t) => state.tagIcons[lc(t)] || flag(t);
+/** Icon eines Tags: eingebautes Piktogramm, sonst Emoji aus der Excel, sonst Flagge. */
+const iconOf = (t) => {
+  const v = state.tagIcons[lc(t)];
+  if (v) return pic(lc(v)) || pic(v) || (/^[a-zäöü-]+$/i.test(v) ? null : v);
+  return flag(t);
+};
 function tagChip(t) {
   const ic = iconOf(t);
   if (ic) return `<span class="tag icon" title="${esc(t)}">${ic}</span>`;
@@ -722,9 +735,15 @@ let linkIndex = null, linkSelf = "";
 const normKey = (t) => lc(t).normalize("NFC").replace(/[-\s]+/g, " ").trim();
 function buildLinkIndex() {
   const keys = [];
+  // Kurzname vor « mit … » (z. B. «Pizzateig mit Lievito Madre» → «Pizzateig»), nur wenn eindeutig und lang genug
+  const before = (t) => t.split(/\s+(mit)\s+/)[0].trim();
+  const cnt = new Map();
+  for (const r of state.recipes) { const b = lc(before(r.title.split(/\s*[(,]/)[0])); cnt.set(b, (cnt.get(b) || 0) + 1); }
   for (const r of state.recipes) {
-    const full = r.title.trim(), short = full.split(/\s*[(,]/)[0].trim();
-    for (const k of new Set([full, short])) if (k.length >= 4) keys.push({ k, id: r.id });
+    const full = r.title.trim(), short = full.split(/\s*[(,]/)[0].trim(), mini = before(short);
+    const set = new Set([full, short]);
+    if (mini.length >= 6 && cnt.get(lc(mini)) === 1) set.add(mini);
+    for (const k of set) if (k.length >= 4) keys.push({ k, id: r.id });
   }
   keys.sort((a, b) => b.k.length - a.k.length);
   const pat = keys.map(({ k }) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[-\s]+/g, "[-\\s]?")).join("|");
