@@ -1,5 +1,5 @@
 /* Rezepte-App · erzeugt mit der Design-Werkstatt · Vorlage: Beere */
-/* Einstellungen: {"preset":"beere","light":{"accent":"#8c2f55","bg":"#f8f3f4","card":"#ffffff","line":"#eadde1","muted":"#7c6a70","text":"#24161b"},"dark":{"accent":"#e08aab","bg":"#1a1215","card":"#261b1f","line":"#3b2b31","muted":"#ae99a1","text":"#f4e9ed"},"font":"system","title":32,"fs":17,"radius":14,"list":"rows","thumb":64,"hero":300,"rowTags":false,"tags":{"g0":"#8a847b","g1":"#8c2f55","g2":"#b0712f","g3":"#2c8a83","g4":"#4f63a8","g5":"#a8455c","g6":"#7a5aa8","g7":"#3f86b5","g8":"#5e7d8c"}} */
+/* Einstellungen: {"preset":"beere","light":{"accent":"#8c2f55","bg":"#f8f3f4","card":"#ffffff","line":"#eadde1","muted":"#7c6a70","text":"#24161b"},"dark":{"accent":"#e08aab","bg":"#1a1215","card":"#261b1f","line":"#3b2b31","muted":"#ae99a1","text":"#f4e9ed"},"font":"system","title":32,"fs":17,"radius":14,"list":"rows","thumb":64,"hero":300,"rowTags":false,"tags":{"g1":"#8c2f55","g2":"#b0712f","g3":"#2c8a83","g4":"#4f63a8","g5":"#a8455c","g6":"#7a5aa8","g7":"#3f86b5","g8":"#5e7d8c","g0":"#8a847b"},"updated":1797177756775} */
 :root{color-scheme:light dark;--font:-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;--fs:17px;--title:32px;--radius:14px;--thumb:64px;--hero:300px;--g0:#8a847b;--g1:#8c2f55;--g2:#b0712f;--g3:#2c8a83;--g4:#4f63a8;--g5:#a8455c;--g6:#7a5aa8;--g7:#3f86b5;--g8:#5e7d8c;--bg:#f8f3f4;--card:#ffffff;--text:#24161b;--muted:#7c6a70;--line:#eadde1;--accent:#8c2f55;--soft:color-mix(in srgb, #8c2f55 16%, #ffffff);--on-accent:#ffffff;}
 @media (prefers-color-scheme: dark){:root{--bg:#1a1215;--card:#261b1f;--text:#f4e9ed;--muted:#ae99a1;--line:#3b2b31;--accent:#e08aab;--soft:color-mix(in srgb, #e08aab 16%, #261b1f);--on-accent:#111111;}}
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -236,8 +236,5 @@ svg.filled path { fill: currentColor; }
 .cook-nav:disabled { opacity: 0.4; }
 .timers { z-index: 45; }
 body.cooking .timers { bottom: calc(env(safe-area-inset-bottom) + 90px); }
-/* Verweise auf andere Rezepte */
-a.rlink { color: var(--accent); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-.ring-test { display: block; margin: 14px auto 0; }
 
 :root{--list-default:rows}
