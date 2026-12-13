@@ -179,28 +179,57 @@ async function storePhoto(id, n, file) {
 }
 async function deletePhoto(id, n) {
   await db.deletePhoto(photoKey(id, n));
+  await db.delKV("orig|" + photoKey(id, n));
   forgetURLs(id, n);
   state.photos.set(id, photoList(id).filter((x) => x !== n));
   originals.delete(photoKey(id, n));
 }
 
-/** Öffnet das Teilen-Menü von iOS, damit das Foto mit dem richtigen Namen in OneDrive landet. */
-async function sharePhoto(id, n) {
-  let blob = originals.get(photoKey(id, n));
-  const name = photoFileName(id, n, blob?.name || "");
+/** Datei eines Fotos mit richtigem Namen (Original, falls noch vorhanden). */
+async function photoFile(id, n) {
+  let blob = originals.get(photoKey(id, n)) || (await db.getKV("orig|" + photoKey(id, n)));
+  const name = photoFileName(id, n, blob?.name || (blob ? "x.jpg" : ""));
   if (!blob) blob = (await db.getPhoto(photoKey(id, n)))?.full;
-  if (!blob) return;
-  const file = new File([blob], name, { type: blob.type || "image/jpeg" });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); }
-    catch (e) { if (e.name !== "AbortError") toast("Teilen hat nicht geklappt."); }
-  } else {
+  return blob ? new File([blob], name, { type: blob.type || "image/jpeg" }) : null;
+}
+const savedNames = async () => new Set((await db.getKV("savedNames")) || []);
+async function markSaved(names) {
+  const s = await savedNames();
+  names.forEach((x) => s.add(x));
+  await db.setKV("savedNames", [...s]);
+}
+
+/** Öffnet das Teilen-Menü von iOS, damit Fotos mit dem richtigen Namen in OneDrive landen. */
+async function shareFiles(files) {
+  files = files.filter(Boolean);
+  if (!files.length) return false;
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); return true; }
+    catch (e) { if (e.name !== "AbortError") toast("Teilen hat nicht geklappt."); return false; }
+  }
+  for (const file of files) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(file);
-    a.download = name;
+    a.download = file.name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
+  return true;
+}
+async function sharePhoto(id, n) {
+  const file = await photoFile(id, n);
+  if (await shareFiles([file])) { await markSaved([file.name]); return true; }
+  return false;
+}
+/** Alle Fotos, die noch nicht gesichert sind. */
+async function unsavedPhotos() {
+  const saved = await savedNames();
+  const out = [];
+  for (const [id, ns] of state.photos) for (const n of ns) {
+    const file = await photoFile(id, n);
+    if (file && !saved.has(file.name)) out.push(file);
+  }
+  return out;
 }
 
 // ---------- Laden & Import ----------
@@ -277,6 +306,7 @@ async function importFiles(files) {
         const { r, n } = hit;
         busy(true, `Foto für «${r.title}» …`);
         await storePhoto(r.id, n, f);
+        await markSaved([photoFileName(r.id, n, f.name)]);
         used++;
       }
       notes.push(`${used} Fotos zugeordnet`);
@@ -395,6 +425,7 @@ photoInput.addEventListener("change", async () => {
   try {
     await storePhoto(id, n, file);
     originals.set(photoKey(id, n), file);
+    await db.setKV("orig|" + photoKey(id, n), file);
     if (od.isConfigured()) await enqueueUpload(photoFileName(id, n, file.name), file);
     render();
     openPhotoSheet(id, n);
@@ -683,10 +714,12 @@ function openTimerSheet(recipeTitle) {
 // ---------- Rezeptseite ----------
 
 function renderDetail(r) {
-  let servings = r.servings || 1;
+  // Ein Faktor für alles: per Portionen-Knopf oder durch Eingabe einer Zutatenmenge
+  let f = 1;
+  const base = r.servings || 0;
   const stepSize = r.unit ? 0.5 : 1;
   const checked = new Set();
-  const factor = () => (r.servings ? servings / r.servings : 1);
+  const factor = () => f;
   const ns = photoList(r.id);
 
   const groups = [];
@@ -720,19 +753,21 @@ function renderDetail(r) {
             <span id="servText"></span>
             <button class="step" id="plus" aria-label="Mehr">+</button>
           </div>` : ""}
+          <button class="reset-btn" id="btnReset" hidden>↺ Original</button>
           <button class="timer-btn" id="btnTimer">${icons.clock}Timer</button>
         </div>
 
         ${r.ingredients.length ? `
           <section>
             <h2>Zutaten</h2>
+            ${r.ingredients.some((i) => i.amount != null) ? `<p class="fine left">Tipp: Eine Menge antippen und die eigene eingeben, dann rechnet sich alles um.</p>` : ""}
             ${groups.map((g) => `
               ${g.name ? `<h3>${esc(g.name)}</h3>` : ""}
               <ul class="ingredients">
                 ${g.items.map(({ i, ing }) => `
                   <li data-i="${i}">
                     <span class="check"></span>
-                    <span class="amt" data-amt="${i}">${esc(amount(ing))}</span>
+                    <span class="amt${ing.amount != null ? " edit" : ""}" data-amt="${i}">${esc(amount(ing))}</span>
                     <span class="name">${esc(ing.name)}</span>
                   </li>`).join("")}
               </ul>`).join("")}
@@ -769,15 +804,64 @@ function renderDetail(r) {
 
   const updateServings = () => {
     const t = document.getElementById("servText");
-    if (t) t.textContent = r.unit ? `${fmtAmount(servings)} ${r.unit}` : `${fmtAmount(servings)} ${servings === 1 ? "Portion" : "Portionen"}`;
+    const sv = base * f;
+    if (t) t.textContent = r.unit ? `${fmtAmount(sv)} ${r.unit}` : `${fmtAmount(sv)} ${Math.abs(sv - 1) < 0.01 ? "Portion" : "Portionen"}`;
     r.ingredients.forEach((ing, i) => {
       const el = app.querySelector(`[data-amt="${i}"]`);
       if (el) el.textContent = amount(ing);
     });
+    const rb = document.getElementById("btnReset");
+    rb.hidden = Math.abs(f - 1) < 0.001;
+    rb.textContent = base ? "↺ Original" : `×${fmtAmount(f)} · ↺ Original`;
   };
-  document.getElementById("minus")?.addEventListener("click", () => { if (servings > stepSize) { servings -= stepSize; updateServings(); } });
-  document.getElementById("plus")?.addEventListener("click", () => { if (servings < 999) { servings += stepSize; updateServings(); } });
+  // Portionen-Knopf: auf ganze Schritte runden, ausgehend von der aktuellen Menge
+  const stepTo = (dir) => {
+    const sv = base * f;
+    let next = dir > 0 ? Math.floor(sv / stepSize + 1e-9) * stepSize + stepSize : Math.ceil(sv / stepSize - 1e-9) * stepSize - stepSize;
+    if (next < stepSize || next > 999) return;
+    f = next / base;
+    updateServings();
+  };
+  document.getElementById("minus")?.addEventListener("click", () => stepTo(-1));
+  document.getElementById("plus")?.addEventListener("click", () => stepTo(1));
+  document.getElementById("btnReset").addEventListener("click", () => { f = 1; updateServings(); });
   updateServings();
+
+  // Menge einer Zutat direkt eingeben
+  app.querySelectorAll(".amt.edit").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const ing = r.ingredients[Number(el.dataset.amt)];
+      const now = ing.amount * f;
+      const shown = /^(mg|g|kg|ml|cl|dl|l)$/i.test(ing.unit) ? String(+now.toFixed(1)) : String(+now.toFixed(2));
+      const sheet = openSheet(`
+        <header class="sheet-head"><button class="text-btn" data-a="close">Abbrechen</button><h2>Menge anpassen</h2><button class="text-btn right" data-a="ok">Fertig</button></header>
+        <div class="sheet-body">
+          <p class="hint">${esc(ing.name)}: im Rezept ${esc(amount({ ...ing, amount: ing.amount / f * f }))}${Math.abs(f - 1) > 0.001 ? ` (Original ${esc([fmtAmount(ing.amount, ing.unit), ing.unit].filter(Boolean).join(" "))})` : ""}</p>
+          <form class="amt-form" id="amtForm">
+            <input id="amtInput" type="text" inputmode="decimal" value="${esc(shown)}" aria-label="Neue Menge" autocomplete="off">
+            <span>${esc(ing.unit)}</span>
+          </form>
+          <p class="fine left">Alle anderen Zutaten${base ? " und die Portionen" : ""} werden im gleichen Verhältnis umgerechnet.</p>
+        </div>
+      `, (ev) => {
+        const b = ev.target.closest("button");
+        if (!b) return;
+        if (b.dataset.a === "close") return closeSheet();
+        if (b.dataset.a === "ok") apply();
+      });
+      const input = sheet.querySelector("#amtInput");
+      const apply = () => {
+        const v = num(input.value.trim());
+        if (!(v > 0)) { input.focus(); return; }
+        f = v / ing.amount;
+        closeSheet();
+        updateServings();
+      };
+      sheet.querySelector("#amtForm").addEventListener("submit", (ev) => { ev.preventDefault(); apply(); });
+      setTimeout(() => { input.focus(); input.select(); }, 50);
+    });
+  });
 
   app.querySelectorAll(".ingredients li").forEach((li) => {
     li.onclick = () => {
@@ -798,18 +882,23 @@ async function openPhotoSheet(id, highlight = null) {
   const r = state.recipes.find((x) => x.id === id);
   const ns = photoList(id);
   const linked = od.isConfigured();
+  const origNames = new Map();
+  for (const n of ns) { const o = await db.getKV("orig|" + photoKey(id, n)); if (o?.name) origNames.set(n, o.name); }
   const queue = new Set((await db.getKV("uploadQueue")) || []);
   const remote = (await db.getKV("remoteState")) || {};
-  const fname = (n) => photoFileName(id, n, originals.get(photoKey(id, n))?.name);
+  const saved = await savedNames();
+  const fname = (n) => photoFileName(id, n, originals.get(photoKey(id, n))?.name || origNames.get(n));
   const status = (n) => queue.has(fname(n)) ? `<span class="pstat">${od.isConnected() ? "wird hochgeladen …" : "wartet auf Verbindung"}</span>`
     : remote[fname(n)] ? `<span class="pstat ok">✓ in OneDrive</span>`
-    : `<button class="small-btn" data-a="${linked ? "upload" : "share"}" data-n="${n}">${linked ? "Hochladen" : "In OneDrive sichern"}</button>`;
+    : linked ? `<button class="small-btn" data-a="upload" data-n="${n}">Hochladen</button>`
+    : saved.has(fname(n)) ? `<button class="small-btn done" data-a="share" data-n="${n}">✓ gesichert</button>`
+    : `<button class="small-btn" data-a="share" data-n="${n}">In OneDrive sichern</button>`;
   refreshPhotoSheet = () => { if (document.querySelector(".sheet .pgrid")) openPhotoSheet(id); };
   const sheet = openSheet(`
     <header class="sheet-head"><span></span><h2>Fotos</h2><button class="text-btn right" data-a="close">Fertig</button></header>
     <div class="sheet-body">
       <button class="primary full" data-a="add">${icons.camera} Foto hinzufügen</button>
-      ${highlight ? `<p class="hint">Gespeichert als <b>${esc(fname(highlight))}</b>. ${linked ? "Es wird automatisch in OneDrive hochgeladen." : "Tippe «In OneDrive sichern» und wähle im Teilen-Menü <b>In Dateien sichern → OneDrive → Rezepte</b>."}</p>` : ""}
+      ${highlight ? `<p class="hint">Gespeichert als <b>${esc(fname(highlight))}</b>. ${linked ? "Es wird automatisch in OneDrive hochgeladen." : "Tippe «In OneDrive sichern» und wähle im Teilen-Menü <b>In Dateien sichern → OneDrive → Rezepte</b>. Oder später alle auf einmal in den Einstellungen."}</p>` : ""}
       <div class="pgrid">${ns.map((n) => `
         <div class="pitem${n === highlight ? " new" : ""}">
           <img alt="" data-n="${n}">
@@ -828,7 +917,7 @@ async function openPhotoSheet(id, highlight = null) {
     const a = b.dataset.a, n = Number(b.dataset.n);
     if (a === "close") { closeSheet(); return; }
     if (a === "add") { photoTarget = id; photoInput.click(); return; }
-    if (a === "share") { await sharePhoto(id, n); return; }
+    if (a === "share") { if (await sharePhoto(id, n)) openPhotoSheet(id); return; }
     if (a === "upload") {
       const blob = originals.get(photoKey(id, n)) || (await db.getPhoto(photoKey(id, n)))?.full;
       if (blob) { await enqueueUpload(fname(n), blob); openPhotoSheet(id); processUploads(); }
@@ -860,7 +949,13 @@ function renderSettings() {
         <div class="kv"><span>Letzter Import</span><b>${esc(date)}</b></div>
         <button class="primary full" id="btnImport">Excel und Fotos importieren</button>
       </section>
-      <section class="card" id="odCard">
+      <section class="card">
+        <h2>Fotos sichern</h2>
+        <p class="help-p" id="unsavedInfo">Wird geprüft …</p>
+        <button class="primary full" id="btnSaveAll" disabled>Neue Fotos in OneDrive sichern</button>
+        <p class="fine left">Öffnet das Teilen-Menü mit allen noch nicht gesicherten Fotos, schon richtig benannt. Dort «In Dateien sichern» → OneDrive → Rezepte wählen.</p>
+      </section>
+      ${od.isConfigured() ? `<section class="card" id="odCard">
         <h2>OneDrive</h2>
         ${od.isConnected() ? `
           <div class="kv"><span>Verbunden als</span><b>${esc(od.config.user || "Microsoft-Konto")}</b></div>
@@ -875,11 +970,11 @@ function renderSettings() {
           <p class="field">Umleitungs-URI für die Registrierung<code class="uri" id="odUri">${esc(od.redirectUri())}</code></p>
           <button class="primary full" id="odConnect">Mit OneDrive verbinden</button>
         `}
-      </section>
+      </section>` : ""}
       <section class="card help">
         <h2>So aktualisierst du</h2>
-        <p>Rezepte in Excel bearbeiten und speichern. Dann «Importieren», im OneDrive-Ordner «Rezepte» die <b>Rezepte.xlsx</b> antippen. Neue Fotos (R001.jpg, R001_02.jpg …) gleich mit auswählen. Fotos, die schon in der App sind, bleiben erhalten.</p>
-        <p>Ein Foto, das du in der App aufnimmst, sicherst du über «In OneDrive sichern» mit dem richtigen Namen in den Ordner.</p>
+        <p>Rezepte in Excel bearbeiten und speichern. Dann «Importieren», im OneDrive-Ordner «Rezepte» die <b>Rezepte.xlsx</b> antippen. Neue Fotos (R001.jpg, R001_02.jpg …) gleich mit auswählen. Fotos, die schon in der App sind, bleiben beim Import erhalten.</p>
+        <p>Fotos, die du in der App aufnimmst, sicherst du oben mit «Neue Fotos in OneDrive sichern», dann sind sie auch für einen späteren Import im Ordner.</p>
       </section>
       ${state.warnings.length ? `
         <section class="card">
@@ -903,6 +998,16 @@ function renderSettings() {
   });
   document.getElementById("odUri")?.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(od.redirectUri()); toast("Umleitungs-URI kopiert"); } catch {}
+  });
+  unsavedPhotos().then((files) => {
+    const info = document.getElementById("unsavedInfo"), btn = document.getElementById("btnSaveAll");
+    if (!info) return;
+    info.textContent = files.length ? `${files.length} Foto${files.length > 1 ? "s" : ""} noch nicht gesichert: ${files.map((f) => f.name).join(", ")}` : "Alle Fotos sind gesichert.";
+    btn.disabled = !files.length;
+    btn.onclick = async () => {
+      const list = await unsavedPhotos();
+      if (await shareFiles(list)) { await markSaved(list.map((f) => f.name)); toast(`${list.length} Fotos übergeben`); renderSettings(); }
+    };
   });
   document.getElementById("odSync")?.addEventListener("click", () => syncOneDrive({ manual: true }));
   document.getElementById("odAuto")?.addEventListener("change", (e) => od.setConfig({ auto: e.target.checked }));

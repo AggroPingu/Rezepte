@@ -154,4 +154,11 @@ section h3 { font-size: 0.88em; color: var(--muted); text-transform: uppercase; 
 .text-btn.full { text-align: center; padding: 10px; }
 .pstat { flex: 1; font-size: 13px; color: var(--muted); padding: 9px 0; }
 .pstat.ok { color: var(--accent); font-weight: 600; }
+.amt.edit { text-decoration: underline dotted color-mix(in srgb, var(--accent) 60%, transparent); text-underline-offset: 4px; cursor: pointer; }
+.reset-btn { padding: 10px 14px; border-radius: 999px; background: var(--soft); color: var(--accent); font-weight: 600; font-size: 15px; }
+.fine.left { text-align: left; margin: 0 0 6px; }
+.amt-form { display: flex; align-items: center; gap: 10px; margin: 14px 0 10px; }
+.amt-form input { flex: 1; font: inherit; font-size: 28px; font-weight: 700; padding: 10px 14px; border-radius: var(--radius); border: 2px solid var(--accent); background: var(--card); color: var(--text); width: 100%; }
+.amt-form span { font-size: 22px; font-weight: 600; color: var(--muted); }
+.small-btn.done { color: var(--muted); font-weight: 500; }
 
